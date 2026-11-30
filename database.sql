@@ -1,11 +1,4 @@
--- ============================================================
--- Sanglalog: Pawnshop Loan Ledger  |  database.sql (Activity #3)
--- Database name is unique to this system so it never collides
--- with a classmate's database on a shared laptop.
--- Put the same name (sanglalog_db) in your PHP config file.
--- ============================================================
-
-CREATE DATABASE IF NOT EXISTS sanglalog_db
+====CREATE DATABASE IF NOT EXISTS sanglalog_db
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_general_ci;
 
