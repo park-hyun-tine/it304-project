@@ -10,44 +10,50 @@ export default function Loans({ user }) {
 
   const [allLoans, setAllLoans] = useState([])
   const [items, setItems] = useState([])
+  const [customers, setCustomers] = useState([])
   const [filter, setFilter] = useState('')
   const [notice, setNotice] = useState(null)
-  const [payFor, setPayFor] = useState(null) // id of the loan being paid
+  const [payFor, setPayFor] = useState(null)
   const [amount, setAmount] = useState('')
-  const [form, setForm] = useState({ item_id: '', principal: '', interest_rate: '' })
+  const [form, setForm] = useState({ item_id: '', principal: '', interest_rate: '', customer_id: '' })
 
   async function load() {
     try {
-      setAllLoans(await api('loans.php'))
-      if (staff) setItems(await api('items.php?status=pawned'))
+      const [loansRes, itemsRes, customersRes] = await Promise.all([
+        api('loans.php'),
+        staff ? api('items.php?status=pawned') : Promise.resolve([]),
+        isAdmin ? api('customers.php') : Promise.resolve([]),
+      ]);
+      setAllLoans(loansRes);
+      if (staff) setItems(Array.isArray(itemsRes) ? itemsRes : []);
+      if (isAdmin) setCustomers(Array.isArray(customersRes) ? customersRes : []);
     } catch (e) {
-      setNotice({ type: 'error', text: errText(e) })
+      setNotice({ type: 'error', text: errText(e) });
     }
   }
 
   useEffect(() => {
-    load()
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, []);
 
-  // The status filter works on the loans already loaded.
-  const loans = filter ? allLoans.filter((l) => l.status === filter) : allLoans
+  const loans = filter ? allLoans.filter((l) => l.status === filter) : allLoans;
 
-  // Rule 3: only offer items that do not already have an open loan.
+  // Only show pawned items that do not already have an active/matured loan
   const freeItems = items.filter(
-    (i) => !allLoans.some((l) => l.item_id === i.id && (l.status === 'active' || l.status === 'matured'))
-  )
+    (i) => i.status === 'pawned' &&
+         !allLoans.some((l) => l.item_id === i.id && (l.status === 'active' || l.status === 'matured'))
+  );
 
-  // Runs an API call, shows the PHP message if a rule rejects it, then reloads.
   async function run(call, okText) {
     try {
-      await call()
-      setNotice({ type: 'ok', text: okText })
-      await load()
-      return true
+      await call();
+      setNotice({ type: 'ok', text: okText });
+      await load();
+      return true;
     } catch (e) {
-      setNotice({ type: 'error', text: errText(e) })
-      return false
+      setNotice({ type: 'error', text: errText(e) });
+      return false;
     }
   }
 
@@ -55,34 +61,35 @@ export default function Loans({ user }) {
     const ok = await run(
       () => api('payments.php', { method: 'POST', body: { loan_id: id, amount: Number(amount) } }),
       'Payment recorded'
-    )
+    );
     if (ok) {
-      setPayFor(null)
-      setAmount('')
+      setPayFor(null);
+      setAmount('');
     }
   }
 
-  const redeem = (id) => run(() => api(`loans.php?id=${id}&action=redeem`, { method: 'PUT' }), 'Item redeemed. Loan is paid.')
-  const renew = (id) => run(() => api(`loans.php?id=${id}&action=renew`, { method: 'PUT' }), 'Loan renewed for 30 days.')
+  const redeem = (id) => run(() => api(`loans.php?id=${id}&action=redeem`, { method: 'PUT' }), 'Item redeemed. Loan is paid.');
+  const renew = (id) => run(() => api(`loans.php?id=${id}&action=renew`, { method: 'PUT' }), 'Loan renewed for 30 days.');
 
   async function createLoan(e) {
-    e.preventDefault()
-    const body = { item_id: Number(form.item_id), principal: Number(form.principal) }
-    if (isAdmin && form.interest_rate) body.interest_rate = Number(form.interest_rate)
-    const ok = await run(() => api('loans.php', { method: 'POST', body }), 'Loan created')
-    if (ok) setForm({ item_id: '', principal: '', interest_rate: '' })
+    e.preventDefault();
+    const body = { item_id: Number(form.item_id), principal: Number(form.principal) };
+    if (isAdmin && form.customer_id) body.customer_id = Number(form.customer_id);
+    if (isAdmin && form.interest_rate) body.interest_rate = Number(form.interest_rate);
+    const ok = await run(() => api('loans.php', { method: 'POST', body }), 'Loan created');
+    if (ok) setForm({ item_id: '', principal: '', interest_rate: '', customer_id: '' });
   }
 
-  const matured = allLoans.filter((l) => l.status === 'matured').length
-  const openLoans = allLoans.filter((l) => l.status === 'active' || l.status === 'matured')
-  const outstanding = openLoans.reduce((sum, l) => sum + l.figures.balance, 0)
-  const closed = allLoans.filter((l) => ['paid', 'renewed', 'auctioned'].includes(l.status)).length
+  const matured = allLoans.filter((l) => l.status === 'matured').length;
+  const openLoans = allLoans.filter((l) => l.status === 'active' || l.status === 'matured');
+  const outstanding = openLoans.reduce((sum, l) => sum + l.figures.balance, 0);
+  const closed = allLoans.filter((l) => ['paid', 'renewed', 'auctioned'].includes(l.status)).length;
   const stats = [
     ['Active loans', allLoans.filter((l) => l.status === 'active').length, 'active'],
     ['Matured', matured, 'matured'],
     ['Outstanding balance', peso(outstanding), 'balance'],
     ['Closed loans', closed, 'paid'],
-  ]
+  ];
 
   return (
     <section>
@@ -107,8 +114,25 @@ export default function Loans({ user }) {
       {staff && (
         <form className="card row" onSubmit={createLoan}>
           <h3>New loan</h3>
+          {isAdmin && (
+            <>
+              <label>Customer</label>
+              <select
+                value={form.customer_id}
+                onChange={(e) => setForm({ ...form, customer_id: e.target.value })}
+                required
+              >
+                <option value="">Choose a customer...</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.full_name} ({c.valid_id_number || c.contact_number || 'no ID'})
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <select value={form.item_id} onChange={(e) => setForm({ ...form, item_id: e.target.value })} required>
-            <option value="">Choose a pawned item...</option>
+            <option value="">Choose a pawned item ({freeItems.length} available)...</option>
             {freeItems.map((i) => (
               <option key={i.id} value={i.id}>
                 #{i.id} {i.description} (appraised {peso(i.appraised_value)})
@@ -160,6 +184,7 @@ export default function Loans({ user }) {
             <tr>
               <th>#</th>
               <th>Item</th>
+              {isAdmin && <th>Customer</th>}
               <th>Principal</th>
               <th>Rate</th>
               <th>Due</th>
@@ -178,6 +203,9 @@ export default function Loans({ user }) {
                 <tr key={l.id} className={l.status === 'matured' ? 'row-matured' : ''}>
                   <td>{l.id}</td>
                   <td>#{l.item_id}</td>
+                  {isAdmin && (
+                    <td>{l.customer_name || l.customer_id || '-'}</td>
+                  )}
                   <td>{peso(l.principal)}</td>
                   <td>{Number(l.interest_rate)}%</td>
                   <td>{l.due_date}</td>
@@ -240,5 +268,5 @@ export default function Loans({ user }) {
         </table>
       </div>
     </section>
-  )
+  );
 }

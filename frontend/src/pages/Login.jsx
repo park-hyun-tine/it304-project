@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { api } from '../api'
 import { Notice, PasswordInput, errText } from '../ui'
 
-const DEMO = [
+const INITIAL_DEMO = [
   ['Admin', 'admin@sanglalog.test'],
   ['Staff', 'staff@sanglalog.test'],
   ['Customer (Maria)', 'maria@sanglalog.test'],
@@ -20,12 +20,20 @@ const EMPTY = {
 }
 
 export default function Login({ onLogin }) {
-  const [mode, setMode] = useState('login') // 'login' or 'register'
+  const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('staff@sanglalog.test')
   const [password, setPassword] = useState('password')
   const [reg, setReg] = useState(EMPTY)
   const [notice, setNotice] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [demoAccounts, setDemoAccounts] = useState(() => {
+    const saved = localStorage.getItem('demoAccounts')
+    return saved ? JSON.parse(saved) : INITIAL_DEMO
+  })
+
+  useEffect(() => {
+    localStorage.setItem('demoAccounts', JSON.stringify(demoAccounts))
+  }, [demoAccounts])
 
   function switchMode(next) {
     setMode(next)
@@ -55,18 +63,29 @@ export default function Login({ onLogin }) {
     setBusy(true)
     setNotice(null)
     try {
-      await api('register.php', {
+      const res = await fetch('http://localhost/sanglalog-pawnshop-loan-ledger/api/register.php', {
         method: 'POST',
-        body: {
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
           full_name: reg.full_name,
           email: reg.email,
           password: reg.password,
           contact_number: reg.contact_number,
           address: reg.address,
           valid_id_number: reg.valid_id_number,
-        },
+        }),
       })
-      // Account created: log straight in.
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || err.message || `HTTP ${res.status}`)
+      }
+      await res.json()
+
+      // Save new customer to demo list BEFORE navigating away
+      setDemoAccounts(prev => [...prev, [`Customer (${reg.full_name})`, reg.email]])
+
+      // Account created: log straight in as the new customer
       const r = await api('login.php', { method: 'POST', body: { email: reg.email, password: reg.password } })
       onLogin(r.user)
     } catch (err) {
@@ -117,7 +136,7 @@ export default function Login({ onLogin }) {
           <div className="demo">
             <span className="muted">Demo accounts (password: password)</span>
             <div>
-              {DEMO.map(([label, mail]) => (
+              {demoAccounts.map(([label, mail]) => (
                 <button type="button" key={mail} className="chip" onClick={() => setEmail(mail)}>
                   {label}
                 </button>
