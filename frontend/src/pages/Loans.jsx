@@ -70,6 +70,7 @@ export default function Loans({ user }) {
 
   const redeem = (id) => run(() => api(`loans.php?id=${id}&action=redeem`, { method: 'PUT' }), 'Item redeemed. Loan is paid.');
   const renew = (id) => run(() => api(`loans.php?id=${id}&action=renew`, { method: 'PUT' }), 'Loan renewed for 30 days.');
+  const deleteLoan = (id) => run(() => api(`loans.php?id=${id}`, { method: 'DELETE' }), 'Loan deleted');
 
   async function createLoan(e) {
     e.preventDefault();
@@ -231,6 +232,7 @@ export default function Loans({ user }) {
                           <button onClick={() => setPayFor(l.id)}>Pay</button>
                           <button onClick={() => redeem(l.id)}>Redeem</button>
                           {l.status === 'active' && <button onClick={() => renew(l.id)}>Renew</button>}
+                          <button className="danger" onClick={() => deleteLoan(l.id)}>Delete</button>
                         </>
                       )}
                       {payFor === l.id && (
